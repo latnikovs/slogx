@@ -166,7 +166,7 @@ func TestStructuredSeverityMapping(t *testing.T) {
 
 func TestTraceFieldsStayTopLevelUnderGroup(t *testing.T) {
 	var buf bytes.Buffer
-	base := &traceHandler{root: newStructuredHandler(&buf), projectID: "example-project"}
+	base := &traceHandler{root: newStructuredHandler(&buf, slog.LevelInfo), projectID: "example-project"}
 
 	// Log through a grouped logger, the case that used to nest the trace fields.
 	grouped := base.WithGroup("req").WithAttrs([]slog.Attr{slog.String("path", "/lv")})
@@ -406,5 +406,41 @@ func TestGetLevelColor(t *testing.T) {
 		if got := getLevelColor(tt.level); got != tt.want {
 			t.Fatalf("getLevelColor(%v) = %q, want %q", tt.level, got, tt.want)
 		}
+	}
+}
+
+func TestWithLevel(t *testing.T) {
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	var changing slog.LevelVar
+	changing.Set(slog.LevelError)
+	tests := []struct {
+		name string
+		mode Mode
+		opts []Option
+		want slog.Level
+	}{
+		{"plain default", Plain, nil, slog.LevelDebug},
+		{"structured default", Structured, nil, slog.LevelInfo},
+		{"plain raised", Plain, []Option{WithLevel(slog.LevelWarn)}, slog.LevelWarn},
+		{"structured lowered", Structured, []Option{WithLevel(slog.LevelDebug)}, slog.LevelDebug},
+		{"without error reporting", Structured, []Option{WithLevel(slog.LevelWarn), WithoutErrorReporting()}, slog.LevelWarn},
+		{"level var", Structured, []Option{WithLevel(&changing)}, slog.LevelError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			Setup(tt.mode, "", tt.opts...)
+			for name, logger := range map[string]*slog.Logger{"default": slog.Default(), "derived": slog.With("a", 1).WithGroup("g")} {
+				if !logger.Enabled(context.Background(), tt.want) || logger.Enabled(context.Background(), tt.want-1) {
+					t.Errorf("%s logger: expected the minimum level %v", name, tt.want)
+				}
+			}
+		})
+	}
+
+	changing.Set(slog.LevelDebug)
+	if !slog.Default().Enabled(context.Background(), slog.LevelDebug) {
+		t.Error("changing the LevelVar has no effect")
 	}
 }

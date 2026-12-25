@@ -79,6 +79,9 @@ func ModeFromEnv(name string) Mode {
 // automatically off in [Plain] mode. Tune it with [WithReportThreshold],
 // [WithServiceContext] and [WithoutErrorReporting]; opt a single record out with
 // the [NoReport] marker.
+//
+// Records below [slog.LevelDebug] in [Plain] mode, or [slog.LevelInfo] in
+// [Structured] mode, are dropped. Change that with [WithLevel].
 func Setup(mode Mode, projectID string, opts ...Option) {
 	cfg := config{reportThreshold: slog.LevelError}
 	for _, opt := range opts {
@@ -89,10 +92,10 @@ func Setup(mode Mode, projectID string, opts ...Option) {
 	case Plain:
 		slog.SetDefault(slog.New(newPlainTextHandler(os.Stdout, &slog.HandlerOptions{
 			AddSource: true,
-			Level:     slog.LevelDebug,
+			Level:     cfg.levelOr(slog.LevelDebug),
 		}, isTerminal(os.Stdout))))
 	default:
-		var handler slog.Handler = &traceHandler{root: newStructuredHandler(os.Stdout), projectID: projectID}
+		var handler slog.Handler = &traceHandler{root: newStructuredHandler(os.Stdout, cfg.levelOr(slog.LevelInfo)), projectID: projectID}
 		if !cfg.errorReportingDisabled {
 			service, version := cfg.resolveServiceContext()
 			handler = &errorReportingHandler{
@@ -108,12 +111,13 @@ func Setup(mode Mode, projectID string, opts ...Option) {
 	slog.Info("Logger setup complete", "mode", mode.String())
 }
 
-// Option configures [Setup]. Options are ignored in [Plain] mode, where Error
-// Reporting enrichment never runs.
+// Option configures [Setup]. Except for [WithLevel], options are ignored in
+// [Plain] mode, where Error Reporting enrichment never runs.
 type Option func(*config)
 
 // config holds the resolved [Setup] options.
 type config struct {
+	level                  slog.Leveler
 	reportThreshold        slog.Level
 	service                string
 	version                string
@@ -130,6 +134,21 @@ func (c config) resolveServiceContext() (service, version string) {
 		return c.service, c.version
 	}
 	return os.Getenv("K_SERVICE"), os.Getenv("K_REVISION")
+}
+
+// levelOr returns the level set by [WithLevel], or fallback without one.
+func (c config) levelOr(fallback slog.Level) slog.Leveler {
+	if c.level == nil {
+		return fallback
+	}
+	return c.level
+}
+
+// WithLevel sets the minimum level that is logged, in both modes. It defaults to
+// [slog.LevelDebug] in [Plain] mode and [slog.LevelInfo] in [Structured] mode.
+// Pass a [slog.LevelVar] to change the level while the program runs.
+func WithLevel(level slog.Leveler) Option {
+	return func(c *config) { c.level = level }
 }
 
 // WithReportThreshold sets the minimum level at which records are enriched for
@@ -160,10 +179,10 @@ func WithoutErrorReporting() Option {
 // newStructuredHandler builds the Cloud Logging JSON handler: it renames slog's
 // standard keys to the fields Cloud Logging recognizes and maps each level onto
 // a valid LogSeverity value.
-func newStructuredHandler(w io.Writer) slog.Handler {
+func newStructuredHandler(w io.Writer, level slog.Leveler) slog.Handler {
 	return slog.NewJSONHandler(w, &slog.HandlerOptions{
 		AddSource:   true,
-		Level:       slog.LevelInfo,
+		Level:       level,
 		ReplaceAttr: replaceForCloudLogging,
 	})
 }

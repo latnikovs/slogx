@@ -75,6 +75,17 @@ still fails safe:
 slogx.Setup(slogx.ModeFromEnv(os.Getenv("ENV")), cfg.ProjectID)
 ```
 
+### Level
+
+`Plain` logs everything from `DEBUG`, `Structured` from `INFO`. `WithLevel` sets
+another minimum for either mode:
+
+```go
+slogx.Setup(slogx.Structured, "my-gcp-project", slogx.WithLevel(slog.LevelDebug))
+```
+
+It takes a `slog.Leveler`, so a `*slog.LevelVar` can change the level at runtime.
+
 ### Request-trace correlation
 
 In production, populate the request context with the inbound trace once (e.g.

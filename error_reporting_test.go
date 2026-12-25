@@ -14,7 +14,7 @@ import (
 // so tests exercise the real composition rather than the handler in isolation.
 func newErrorReportingChain(buf *bytes.Buffer, threshold slog.Level, service, version string) slog.Handler {
 	return &errorReportingHandler{
-		root:      &traceHandler{root: newStructuredHandler(buf), projectID: "example-project"},
+		root:      &traceHandler{root: newStructuredHandler(buf, slog.LevelInfo), projectID: "example-project"},
 		threshold: threshold,
 		service:   service,
 		version:   version,
